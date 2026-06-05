@@ -1,0 +1,980 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Floor Plan Measurement Tool</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: Arial, sans-serif;
+      background: #1a1a2e;
+      color: #e0e0e0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      padding: 10px 18px;
+      background: #16213e;
+      border-bottom: 1px solid #0f3460;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+    header h1 { font-size: 16px; color: #e94560; white-space: nowrap; }
+    header .hint { font-size: 12px; color: #666; }
+
+    .toolbar {
+      display: flex;
+      gap: 6px;
+      padding: 8px 18px;
+      background: #16213e;
+      border-bottom: 1px solid #0f3460;
+      align-items: center;
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    button {
+      padding: 7px 14px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    button:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    .btn-load   { background: #0d5c8c; color: #fff; border-color: #1178b5; }
+    .btn-load:hover:not(:disabled) { background: #1178b5; }
+
+    .btn-tool   { background: #1e2d4a; color: #c0cfe0; border-color: #2d4060; }
+    .btn-tool:hover:not(:disabled) { background: #263852; border-color: #4a6080; }
+    .btn-tool.active { background: #e94560; color: #fff; border-color: #e94560; }
+
+    .btn-clear  { background: #2a1a1a; color: #c06060; border-color: #5a3030; }
+    .btn-clear:hover:not(:disabled) { background: #3a2020; }
+
+    .sep { width: 1px; background: #2a3a55; height: 28px; margin: 0 2px; }
+
+    #calibStatus {
+      margin-left: auto;
+      font-size: 12px;
+      color: #556;
+      white-space: nowrap;
+    }
+    #calibStatus.ok { color: #4caf50; }
+
+    .canvas-wrap {
+      flex: 1;
+      overflow: hidden;
+      position: relative;
+      background: #0d1117;
+    }
+
+    canvas {
+      display: block;
+      cursor: none;
+    }
+
+    .drop-hint {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      pointer-events: none;
+    }
+    .drop-hint .icon { font-size: 48px; opacity: 0.2; }
+    .drop-hint p { color: #445; font-size: 15px; }
+    .drop-hint small { color: #334; font-size: 12px; }
+
+    .status-bar {
+      display: flex;
+      justify-content: space-between;
+      padding: 6px 18px;
+      background: #16213e;
+      border-top: 1px solid #0f3460;
+      font-size: 12px;
+      color: #788;
+      flex-shrink: 0;
+    }
+
+    /* Modal */
+    .overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.65);
+      z-index: 200;
+      align-items: center;
+      justify-content: center;
+    }
+    .overlay.show { display: flex; }
+    .modal {
+      background: #16213e;
+      border: 1px solid #0f3460;
+      border-radius: 8px;
+      padding: 24px;
+      min-width: 310px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.6);
+    }
+    .modal h2 { font-size: 15px; color: #e94560; margin-bottom: 10px; }
+    .modal p  { font-size: 13px; color: #99a; margin-bottom: 14px; line-height: 1.5; }
+    .ft-in-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .ft-in-row input {
+      width: 72px;
+      padding: 8px;
+      background: #0a0f1e;
+      border: 1px solid #2a4060;
+      color: #e0e0e0;
+      border-radius: 4px;
+      font-size: 15px;
+      text-align: center;
+    }
+    .ft-in-row input:focus { outline: none; border-color: #e94560; }
+    .ft-in-row span { color: #778; font-size: 13px; }
+    .modal-btns { display: flex; gap: 8px; justify-content: flex-end; }
+    .btn-confirm { background: #e94560; color: #fff; border: none; padding: 8px 18px; border-radius: 4px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .btn-confirm:hover { background: #ff5575; }
+    .btn-cancel  { background: #2a3a55; color: #99a; border: none; padding: 8px 14px; border-radius: 4px; font-size: 13px; cursor: pointer; }
+    .btn-cancel:hover  { background: #3a4a65; }
+
+    /* Feet & Inches Calculator Panel */
+    .calc-panel {
+      display: none;
+      position: fixed;
+      bottom: 48px;
+      right: 18px;
+      width: 290px;
+      background: #16213e;
+      border: 1px solid #0f3460;
+      border-radius: 8px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.6);
+      z-index: 100;
+      overflow: hidden;
+    }
+    .calc-panel.show { display: block; }
+    .calc-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px 8px;
+      border-bottom: 1px solid #0f3460;
+    }
+    .calc-header h3 { font-size: 13px; color: #e94560; font-weight: 700; }
+    .calc-close {
+      background: none;
+      border: none;
+      color: #556;
+      font-size: 16px;
+      cursor: pointer;
+      padding: 0 2px;
+      line-height: 1;
+    }
+    .calc-close:hover { color: #e94560; }
+    .calc-body { padding: 12px 14px; }
+    .calc-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .calc-row label { width: 18px; font-size: 12px; color: #778; flex-shrink: 0; }
+    .calc-row input {
+      width: 58px;
+      padding: 6px;
+      background: #0a0f1e;
+      border: 1px solid #2a4060;
+      color: #e0e0e0;
+      border-radius: 4px;
+      font-size: 13px;
+      text-align: center;
+    }
+    .calc-row input:focus { outline: none; border-color: #e94560; }
+    .calc-row span { font-size: 12px; color: #556; }
+    .calc-ops {
+      display: flex;
+      gap: 8px;
+      margin: 10px 0 10px;
+    }
+    .btn-calc-op {
+      flex: 1;
+      padding: 7px 0;
+      font-size: 14px;
+      font-weight: 700;
+      border-radius: 4px;
+      border: none;
+      cursor: pointer;
+    }
+    .btn-calc-add  { background: #1a4a2a; color: #6fdf8f; }
+    .btn-calc-add:hover  { background: #205a32; }
+    .btn-calc-sub  { background: #4a1a1a; color: #df7070; }
+    .btn-calc-sub:hover  { background: #5a2020; }
+    .calc-result {
+      background: #0a0f1e;
+      border: 1px solid #2a4060;
+      border-radius: 4px;
+      padding: 8px 10px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #e0e0e0;
+      text-align: center;
+      min-height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .calc-result.error { color: #e94560; font-size: 12px; font-weight: 400; }
+    .calc-use-row {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .btn-use-result {
+      flex: 1;
+      padding: 5px 0;
+      font-size: 11px;
+      color: #778;
+      background: #1e2d4a;
+      border: 1px solid #2d4060;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .btn-use-result:hover { background: #263852; color: #aab; }
+    .btn-calc-clear {
+      padding: 5px 10px;
+      font-size: 11px;
+      color: #556;
+      background: #2a1a1a;
+      border: 1px solid #3a2020;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .btn-calc-clear:hover { color: #c06060; background: #3a2020; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Floor Plan Measurement Tool</h1>
+  <span class="hint">Scroll to zoom &nbsp;|&nbsp; Right-click drag to pan &nbsp;|&nbsp; Esc to cancel &nbsp;|&nbsp; R to reset view</span>
+</header>
+
+<div class="toolbar">
+  <button class="btn-load" id="btnLoad">Load Image</button>
+  <input type="file" id="fileInput" accept="image/*" style="display:none">
+
+  <div class="sep"></div>
+
+  <button class="btn-tool" id="btnCalib"    disabled>Calibrate</button>
+  <button class="btn-tool" id="btnDist"     disabled>Measure Distance</button>
+  <button class="btn-tool" id="btnArea"     disabled>Measure Area</button>
+
+  <div class="sep"></div>
+
+  <button class="btn-clear" id="btnClear"  disabled>Clear</button>
+
+  <div class="sep"></div>
+
+  <button class="btn-tool" id="btnCalcToggle">ft/in Calc</button>
+
+  <span id="calibStatus">Not calibrated</span>
+</div>
+
+<!-- Feet & Inches Calculator Panel -->
+<div class="calc-panel" id="calcPanel">
+  <div class="calc-header">
+    <h3>Feet &amp; Inches Calculator</h3>
+    <button class="calc-close" id="calcClose" title="Close">&#x2715;</button>
+  </div>
+  <div class="calc-body">
+    <div class="calc-row">
+      <label>A</label>
+      <input type="number" id="calcAft" min="0" placeholder="0"><span>ft</span>
+      <input type="number" id="calcAin" min="0" step="0.25" placeholder="0"><span>in</span>
+    </div>
+    <div class="calc-row">
+      <label>B</label>
+      <input type="number" id="calcBft" min="0" placeholder="0"><span>ft</span>
+      <input type="number" id="calcBin" min="0" step="0.25" placeholder="0"><span>in</span>
+    </div>
+    <div class="calc-ops">
+      <button class="btn-calc-op btn-calc-add" id="calcAdd">＋ Add</button>
+      <button class="btn-calc-op btn-calc-sub" id="calcSub">－ Subtract</button>
+    </div>
+    <div class="calc-result" id="calcResult">—</div>
+    <div class="calc-use-row">
+      <button class="btn-use-result" id="calcUseA" title="Copy result into A">→ Use as A</button>
+      <button class="btn-use-result" id="calcUseB" title="Copy result into B">→ Use as B</button>
+      <button class="btn-calc-clear" id="calcClearAll">Clear</button>
+    </div>
+  </div>
+</div>
+
+<div class="canvas-wrap" id="wrap">
+  <canvas id="canvas"></canvas>
+  <div class="drop-hint" id="dropHint">
+    <div class="icon">🗺️</div>
+    <p>Click <strong>Load Image</strong> to open your floor plan</p>
+    <small>Supports JPG, PNG, GIF, WEBP, BMP</small>
+  </div>
+</div>
+
+<div class="status-bar">
+  <span id="statusMsg">Load a floor plan image to begin.</span>
+  <span id="zoomLabel">Zoom: 100%</span>
+</div>
+
+<!-- Calibration modal -->
+<div class="overlay" id="calibOverlay">
+  <div class="modal">
+    <h2>Enter Known Distance</h2>
+    <p>What is the real-world length between the two points you just clicked?</p>
+    <div class="ft-in-row">
+      <input type="number" id="inputFt" min="0" placeholder="0">
+      <span>ft</span>
+      <input type="number" id="inputIn" min="0" max="11" step="0.5" placeholder="0">
+      <span>in</span>
+    </div>
+    <div class="modal-btns">
+      <button class="btn-cancel"  id="btnCalibCancel">Cancel</button>
+      <button class="btn-confirm" id="btnCalibConfirm">Set Scale</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+// ─── Elements ────────────────────────────────────────────────────────────────
+const canvas       = document.getElementById('canvas');
+const ctx          = canvas.getContext('2d');
+const wrap         = document.getElementById('wrap');
+const fileInput    = document.getElementById('fileInput');
+const btnLoad      = document.getElementById('btnLoad');
+const btnCalib     = document.getElementById('btnCalib');
+const btnDist      = document.getElementById('btnDist');
+const btnArea      = document.getElementById('btnArea');
+const btnClear     = document.getElementById('btnClear');
+const calibStatus  = document.getElementById('calibStatus');
+const statusMsg    = document.getElementById('statusMsg');
+const zoomLabel    = document.getElementById('zoomLabel');
+const dropHint     = document.getElementById('dropHint');
+const calibOverlay = document.getElementById('calibOverlay');
+const inputFt      = document.getElementById('inputFt');
+const inputIn      = document.getElementById('inputIn');
+const btnCalibCancel  = document.getElementById('btnCalibCancel');
+const btnCalibConfirm = document.getElementById('btnCalibConfirm');
+
+// ─── State ────────────────────────────────────────────────────────────────────
+let img           = null;
+let viewScale     = 1;
+let viewOX        = 0;   // offset x (screen coords)
+let viewOY        = 0;
+let panning       = false;
+let panStartX     = 0;
+let panStartY     = 0;
+let panOX0        = 0;
+let panOY0        = 0;
+
+let pxPerFoot     = null;  // calibration result
+let calibLine     = null;  // {p1,p2} image coords – drawn as reference
+
+let mode          = 'none';  // 'calibrate' | 'distance' | 'area'
+let modePoints    = [];      // working points (image coords)
+let pendingCalibPts = [];    // 0 or 2 image-coord points waiting for modal
+let measurements  = [];      // all completed {type,points,label}
+let mouseImg      = {x:0, y:0}; // current mouse in image coords
+let mouseScreen   = {x:0, y:0}; // current mouse in screen coords
+let mouseOver     = false;   // whether mouse is inside the canvas
+
+// ─── Canvas sizing ────────────────────────────────────────────────────────────
+function resizeCanvas() {
+  canvas.width  = wrap.clientWidth;
+  canvas.height = wrap.clientHeight;
+  render();
+}
+new ResizeObserver(resizeCanvas).observe(wrap);
+
+// ─── Coord helpers ────────────────────────────────────────────────────────────
+function toScreen(ix, iy) {
+  return { x: ix * viewScale + viewOX, y: iy * viewScale + viewOY };
+}
+function toImageXY(sx, sy) {
+  return { x: (sx - viewOX) / viewScale, y: (sy - viewOY) / viewScale };
+}
+function canvasXY(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+// ─── Load image ───────────────────────────────────────────────────────────────
+btnLoad.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const i = new Image();
+    i.onload = () => {
+      img = i;
+      fitView();
+      dropHint.style.display = 'none';
+      enableTools();
+      setStatus('Image loaded. Click "Calibrate" to set the scale using a known measurement.');
+      render();
+    };
+    i.src = ev.target.result;
+  };
+  reader.readAsDataURL(f);
+  fileInput.value = '';
+});
+
+function fitView() {
+  const pw = wrap.clientWidth, ph = wrap.clientHeight;
+  viewScale = Math.min(pw / img.width, ph / img.height) * 0.92;
+  viewOX = (pw - img.width  * viewScale) / 2;
+  viewOY = (ph - img.height * viewScale) / 2;
+  updateZoomLabel();
+}
+
+function enableTools() {
+  [btnCalib, btnDist, btnArea, btnClear].forEach(b => b.disabled = false);
+}
+
+// ─── Mode buttons ─────────────────────────────────────────────────────────────
+btnCalib.addEventListener('click', () => {
+  setMode('calibrate');
+  modePoints = [];
+  pendingCalibPts = [];
+  setStatus('Click the first endpoint of a measurement you already know.');
+});
+
+btnDist.addEventListener('click', () => {
+  if (!pxPerFoot) { alert('Please calibrate first.'); return; }
+  setMode('distance');
+  modePoints = [];
+  setStatus('Click the start point of the distance you want to measure.');
+  render();
+});
+
+btnArea.addEventListener('click', () => {
+  if (!pxPerFoot) { alert('Please calibrate first.'); return; }
+  setMode('area');
+  modePoints = [];
+  setStatus('Click to place corner points. Double-click to finish and calculate area.');
+  render();
+});
+
+btnClear.addEventListener('click', () => {
+  measurements = [];
+  modePoints = [];
+  if (mode !== 'calibrate') {
+    setMode('none');
+    setStatus('All measurements cleared. Choose a mode to continue.');
+  }
+  render();
+});
+
+function setMode(m) {
+  mode = m;
+  btnCalib.classList.toggle('active', m === 'calibrate');
+  btnDist.classList.toggle('active',  m === 'distance');
+  btnArea.classList.toggle('active',  m === 'area');
+}
+
+// ─── Canvas mouse events ──────────────────────────────────────────────────────
+canvas.addEventListener('contextmenu',  e => e.preventDefault());
+canvas.addEventListener('mousedown',    onDown);
+canvas.addEventListener('mousemove',    onMove);
+canvas.addEventListener('mouseup',      onUp);
+canvas.addEventListener('dblclick',     onDblClick);
+canvas.addEventListener('wheel',        onWheel, { passive: false });
+canvas.addEventListener('mouseenter',   () => { mouseOver = true;  render(); });
+canvas.addEventListener('mouseleave',   () => { mouseOver = false; render(); });
+
+function onDown(e) {
+  const s = canvasXY(e);
+
+  // Right-click or middle-click = pan
+  if (e.button === 1 || e.button === 2) {
+    panning  = true;
+    panStartX = s.x; panStartY = s.y;
+    panOX0 = viewOX;  panOY0 = viewOY;
+    canvas.style.cursor = 'grabbing';
+    return;
+  }
+
+  if (e.button !== 0 || mode === 'none') return;
+
+  const ip = toImageXY(s.x, s.y);
+
+  if (mode === 'calibrate') {
+    pendingCalibPts.push(ip);
+    render();
+    if (pendingCalibPts.length === 2) {
+      inputFt.value = '';
+      inputIn.value = '';
+      calibOverlay.classList.add('show');
+      setTimeout(() => inputFt.focus(), 50);
+    } else {
+      setStatus('Good. Now click the second endpoint.');
+    }
+    return;
+  }
+
+  if (mode === 'distance' || mode === 'area') {
+    modePoints.push(ip);
+    if (mode === 'distance' && modePoints.length === 2) {
+      finishDistance();
+    }
+    render();
+  }
+}
+
+function onMove(e) {
+  const s = canvasXY(e);
+  mouseScreen = s;
+  mouseImg = toImageXY(s.x, s.y);
+
+  if (panning) {
+    viewOX = panOX0 + (s.x - panStartX);
+    viewOY = panOY0 + (s.y - panStartY);
+    updateZoomLabel();
+  }
+  render();
+}
+
+function onUp(e) {
+  if (panning) {
+    panning = false;
+    canvas.style.cursor = 'none';
+  }
+}
+
+function onDblClick(e) {
+  if (mode === 'area') {
+    // Two clicks fired before this; pop the last one (from the 2nd click of dblclick)
+    modePoints.pop();
+    if (modePoints.length >= 3) {
+      finishArea();
+    } else {
+      setStatus('Need at least 3 points. Keep clicking corners.');
+    }
+  }
+}
+
+function onWheel(e) {
+  e.preventDefault();
+  const s   = canvasXY(e);
+  const fac = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+  const ns  = Math.max(0.05, Math.min(20, viewScale * fac));
+  viewOX = s.x - (s.x - viewOX) * (ns / viewScale);
+  viewOY = s.y - (s.y - viewOY) * (ns / viewScale);
+  viewScale = ns;
+  updateZoomLabel();
+  render();
+}
+
+// ─── Keyboard shortcuts ───────────────────────────────────────────────────────
+window.addEventListener('keydown', e => {
+  if (calibOverlay.classList.contains('show')) return;
+  if (e.key === 'Escape') {
+    modePoints = [];
+    pendingCalibPts = [];
+    setMode('none');
+    setStatus('Cancelled. Choose a mode to continue.');
+    render();
+  }
+  if ((e.key === 'r' || e.key === 'R') && img) {
+    fitView();
+    render();
+  }
+});
+
+// ─── Calibration modal ────────────────────────────────────────────────────────
+btnCalibCancel.addEventListener('click', () => {
+  calibOverlay.classList.remove('show');
+  pendingCalibPts = [];
+  setStatus('Calibration cancelled. Click two points to try again.');
+});
+
+btnCalibConfirm.addEventListener('click', confirmCalib);
+
+calibOverlay.addEventListener('keydown', e => {
+  if (e.key === 'Enter') confirmCalib();
+  if (e.key === 'Escape') btnCalibCancel.click();
+});
+
+function confirmCalib() {
+  const ft = parseFloat(inputFt.value) || 0;
+  const inches = parseFloat(inputIn.value) || 0;
+  const totalFt = ft + inches / 12;
+  if (totalFt <= 0) { alert('Please enter a distance greater than zero.'); return; }
+
+  const [p1, p2] = pendingCalibPts;
+  const dx = p2.x - p1.x, dy = p2.y - p1.y;
+  pxPerFoot = Math.sqrt(dx*dx + dy*dy) / totalFt;
+
+  calibLine = { p1, p2 };
+  pendingCalibPts = [];
+  calibOverlay.classList.remove('show');
+  setMode('none');
+
+  const label = formatFtIn(totalFt * 12);
+  calibStatus.textContent = `Calibrated: ${label}`;
+  calibStatus.className = 'ok';
+  setStatus(`Scale set. Now choose "Measure Distance" or "Measure Area".`);
+  render();
+}
+
+// ─── Finish measurements ──────────────────────────────────────────────────────
+function finishDistance() {
+  const [p1, p2] = modePoints;
+  const dx = p2.x - p1.x, dy = p2.y - p1.y;
+  const dist = Math.sqrt(dx*dx + dy*dy);
+  const label = formatFtIn(dist / pxPerFoot * 12);
+  measurements.push({ type: 'distance', points: [p1, p2], label });
+  modePoints = [];
+  // Stay in distance mode for quick back-to-back measurements
+  setStatus(`Distance: ${label} — Click to start another measurement, or press Esc to exit.`);
+  render();
+}
+
+function finishArea() {
+  const pts = [...modePoints];
+  // Shoelace formula → area in px²
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const j = (i + 1) % pts.length;
+    area += pts[i].x * pts[j].y - pts[j].x * pts[i].y;
+  }
+  area = Math.abs(area) / 2;
+  const sqFt = area / (pxPerFoot * pxPerFoot);
+  const label = `${sqFt.toFixed(1)} sq ft`;
+  measurements.push({ type: 'area', points: pts, label });
+  modePoints = [];
+  setMode('none');
+  setStatus(`Area: ${label} — ${measurements.length} measurement(s) on screen. Choose a mode to add more.`);
+  render();
+}
+
+// ─── Format feet + inches ─────────────────────────────────────────────────────
+// Input: total inches (decimal). Output: e.g. "12' 6½""
+function formatFtIn(totalInches) {
+  // Round to nearest ¼ inch
+  const rounded = Math.round(totalInches * 4) / 4;
+  let ft  = Math.floor(rounded / 12);
+  let ins = rounded - ft * 12;
+  if (ins >= 12) { ft++; ins = 0; }
+
+  const whole = Math.floor(ins);
+  const frac  = Math.round((ins - whole) * 4); // 0,1,2,3 → 0, ¼, ½, ¾
+  const fracChars = ['', '¼', '½', '¾'];
+  const fracStr   = fracChars[frac] || '';
+
+  if (whole === 0 && fracStr === '') return `${ft}'`;
+  if (fracStr === '') return `${ft}' ${whole}"`;
+  if (whole === 0)    return `${ft}' ${fracStr}"`;
+  return `${ft}' ${whole}${fracStr}"`;
+}
+
+// ─── Render ───────────────────────────────────────────────────────────────────
+function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (!img) return;
+
+  // Image
+  ctx.save();
+  ctx.translate(viewOX, viewOY);
+  ctx.scale(viewScale, viewScale);
+  ctx.drawImage(img, 0, 0);
+  ctx.restore();
+
+  // Calibration reference line (dashed green)
+  if (calibLine) {
+    const s1 = toScreen(calibLine.p1.x, calibLine.p1.y);
+    const s2 = toScreen(calibLine.p2.x, calibLine.p2.y);
+    drawLine(s1, s2, '#4caf50', 1.5, [6, 4]);
+    drawDot(s1, '#4caf50');
+    drawDot(s2, '#4caf50');
+  }
+
+  // Calibration work-in-progress
+  if (mode === 'calibrate') {
+    for (const p of pendingCalibPts) {
+      const s = toScreen(p.x, p.y);
+      drawDot(s, '#4caf50');
+    }
+    if (pendingCalibPts.length === 1) {
+      const s = toScreen(pendingCalibPts[0].x, pendingCalibPts[0].y);
+      const m = toScreen(mouseImg.x, mouseImg.y);
+      drawLine(s, m, '#4caf5088', 1.5, [5, 5]);
+    }
+  }
+
+  // All completed measurements
+  for (const m of measurements) {
+    if (m.type === 'distance') renderDistance(m);
+    else                        renderArea(m);
+  }
+
+  // Work-in-progress distance
+  if (mode === 'distance' && modePoints.length === 1) {
+    const s = toScreen(modePoints[0].x, modePoints[0].y);
+    const m = toScreen(mouseImg.x, mouseImg.y);
+    drawLine(s, m, '#e9456088', 1.5, [5, 5]);
+    drawDot(s, '#e94560');
+    // Live label
+    const dx = mouseImg.x - modePoints[0].x;
+    const dy = mouseImg.y - modePoints[0].y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    const lbl = formatFtIn(dist / pxPerFoot * 12);
+    drawLabel(lbl, (s.x + m.x) / 2, (s.y + m.y) / 2 - 14);
+  }
+
+  // Work-in-progress area
+  if (mode === 'area' && modePoints.length > 0) {
+    const screenPts = modePoints.map(p => toScreen(p.x, p.y));
+    const mPos      = toScreen(mouseImg.x, mouseImg.y);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(screenPts[0].x, screenPts[0].y);
+    for (let i = 1; i < screenPts.length; i++) ctx.lineTo(screenPts[i].x, screenPts[i].y);
+    ctx.lineTo(mPos.x, mPos.y);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(233,69,96,0.12)';
+    ctx.fill();
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = '#e94560aa';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+
+    for (const s of screenPts) drawDot(s, '#e94560');
+  }
+
+  // Full-canvas crosshair
+  if (mouseOver) drawCrosshair(mouseScreen.x, mouseScreen.y);
+}
+
+function renderDistance(m) {
+  const s1 = toScreen(m.points[0].x, m.points[0].y);
+  const s2 = toScreen(m.points[1].x, m.points[1].y);
+  drawLine(s1, s2, '#e94560', 2, []);
+  drawDot(s1, '#e94560');
+  drawDot(s2, '#e94560');
+  // Tick marks at endpoints
+  drawTick(s1, s2);
+  drawTick(s2, s1);
+  drawLabel(m.label, (s1.x + s2.x) / 2, (s1.y + s2.y) / 2 - 13);
+}
+
+function renderArea(m) {
+  const pts = m.points.map(p => toScreen(p.x, p.y));
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(233,69,96,0.18)';
+  ctx.fill();
+  ctx.strokeStyle = '#e94560';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+
+  for (const s of pts) drawDot(s, '#e94560');
+
+  // Label at centroid
+  let cx = 0, cy = 0;
+  for (const p of m.points) { cx += p.x; cy += p.y; }
+  cx /= m.points.length; cy /= m.points.length;
+  const sc = toScreen(cx, cy);
+  drawLabel(m.label, sc.x, sc.y);
+}
+
+// ─── Draw helpers ─────────────────────────────────────────────────────────────
+function drawLine(a, b, color, width, dash) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth   = width;
+  ctx.setLineDash(dash);
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawDot(s, color) {
+  ctx.save();
+  ctx.fillStyle   = color;
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth   = 1.5;
+  ctx.beginPath();
+  ctx.arc(s.x, s.y, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawTick(a, b) {
+  // Short perpendicular tick at point a
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len = Math.sqrt(dx*dx + dy*dy);
+  if (len < 1) return;
+  const nx = -dy / len * 7, ny = dx / len * 7;
+  ctx.save();
+  ctx.strokeStyle = '#e94560';
+  ctx.lineWidth   = 2;
+  ctx.beginPath();
+  ctx.moveTo(a.x - nx, a.y - ny);
+  ctx.lineTo(a.x + nx, a.y + ny);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawCrosshair(x, y) {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(0,255,0,0.45)';
+  ctx.lineWidth   = 1;
+  ctx.setLineDash([]);
+  // Horizontal line
+  ctx.beginPath();
+  ctx.moveTo(0, y);
+  ctx.lineTo(canvas.width, y);
+  ctx.stroke();
+  // Vertical line
+  ctx.beginPath();
+  ctx.moveTo(x, 0);
+  ctx.lineTo(x, canvas.height);
+  ctx.stroke();
+  // Center dot — full red
+  ctx.fillStyle = 'rgb(255,0,0)';
+  ctx.beginPath();
+  ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawLabel(text, x, y) {
+  ctx.save();
+  ctx.font = 'bold 13px Arial';
+  ctx.textAlign    = 'center';
+  ctx.textBaseline = 'middle';
+  const w = ctx.measureText(text).width + 14;
+  const h = 22;
+  ctx.fillStyle = 'rgba(10,15,30,0.82)';
+  ctx.beginPath();
+  ctx.rect(x - w/2, y - h/2, w, h);
+  ctx.fill();
+  ctx.strokeStyle = '#e9456055';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
+// ─── Utilities ────────────────────────────────────────────────────────────────
+function setStatus(msg) { statusMsg.textContent = msg; }
+
+function updateZoomLabel() {
+  zoomLabel.textContent = `Zoom: ${Math.round(viewScale * 100)}%`;
+}
+
+// ─── Feet & Inches Calculator ─────────────────────────────────────────────────
+const calcPanel      = document.getElementById('calcPanel');
+const btnCalcToggle  = document.getElementById('btnCalcToggle');
+const calcClose      = document.getElementById('calcClose');
+const calcAft        = document.getElementById('calcAft');
+const calcAin        = document.getElementById('calcAin');
+const calcBft        = document.getElementById('calcBft');
+const calcBin        = document.getElementById('calcBin');
+const calcAdd        = document.getElementById('calcAdd');
+const calcSub        = document.getElementById('calcSub');
+const calcResult     = document.getElementById('calcResult');
+const calcUseA       = document.getElementById('calcUseA');
+const calcUseB       = document.getElementById('calcUseB');
+const calcClearAll   = document.getElementById('calcClearAll');
+
+let calcResultInches = null; // last result in total inches, null if none
+
+btnCalcToggle.addEventListener('click', () => {
+  const showing = calcPanel.classList.toggle('show');
+  btnCalcToggle.classList.toggle('active', showing);
+});
+calcClose.addEventListener('click', () => {
+  calcPanel.classList.remove('show');
+  btnCalcToggle.classList.remove('active');
+});
+
+function calcGetA() {
+  const ft  = parseFloat(calcAft.value) || 0;
+  const ins = parseFloat(calcAin.value) || 0;
+  return ft * 12 + ins;
+}
+function calcGetB() {
+  const ft  = parseFloat(calcBft.value) || 0;
+  const ins = parseFloat(calcBin.value) || 0;
+  return ft * 12 + ins;
+}
+function calcSetResult(totalInches) {
+  calcResultInches = totalInches;
+  if (totalInches < 0) {
+    calcResult.textContent = '⚠ Result is negative';
+    calcResult.className = 'calc-result error';
+    calcResultInches = null;
+  } else {
+    calcResult.textContent = formatFtIn(totalInches);
+    calcResult.className = 'calc-result';
+  }
+}
+function calcFillFields(el_ft, el_in, totalInches) {
+  const ft  = Math.floor(totalInches / 12);
+  const ins = parseFloat((totalInches - ft * 12).toFixed(4));
+  el_ft.value = ft || '';
+  el_in.value = ins || '';
+}
+
+calcAdd.addEventListener('click', () => calcSetResult(calcGetA() + calcGetB()));
+calcSub.addEventListener('click', () => calcSetResult(calcGetA() - calcGetB()));
+
+calcUseA.addEventListener('click', () => {
+  if (calcResultInches === null) return;
+  calcFillFields(calcAft, calcAin, calcResultInches);
+});
+calcUseB.addEventListener('click', () => {
+  if (calcResultInches === null) return;
+  calcFillFields(calcBft, calcBin, calcResultInches);
+});
+calcClearAll.addEventListener('click', () => {
+  [calcAft, calcAin, calcBft, calcBin].forEach(i => i.value = '');
+  calcResult.textContent = '—';
+  calcResult.className = 'calc-result';
+  calcResultInches = null;
+});
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+// Init
+resizeCanvas();
+</script>
+</body>
+</html>
